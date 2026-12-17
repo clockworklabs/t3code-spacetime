@@ -150,6 +150,7 @@ import {
   resolveVisibleSelectionPlacement,
 } from "./FileSelectionToolbar";
 import LargeFilePreview from "./LargeFilePreview";
+import { countLineBreaks } from "./fullFileText";
 import { FULL_TEXT_MAX_BYTES } from "./largeTextProtocol";
 import { resolveCenteredFileLineScrollTop } from "./fileLineReveal";
 import { DiffCommentAnnotation } from "../diffs/DiffCommentAnnotation";
@@ -212,6 +213,15 @@ type FilePostRender = <LAnnotation>(
   phase: PostRenderPhase,
 ) => void;
 
+const revisionName = (fileRevision: string | undefined) =>
+  fileRevision !== undefined ? "file-revision" : "workspace-revision";
+
+// A blob URL (the Spacetime tunnel's file stand-in) only matches exactly, and each mint is new.
+function withRevision(url: string, name: string, revision: string | null): string {
+  if (revision === null || url.startsWith("blob:")) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}${name}=${encodeURIComponent(revision)}`;
+}
+
 function WorkspaceImagePreview(props: {
   readonly environmentId: EnvironmentId;
   readonly threadRef: ScopedThreadRef;
@@ -244,11 +254,10 @@ function WorkspaceImagePreview(props: {
     fileRevision ?? props.workspaceMutationId,
     props.refreshRevision,
   );
-  const revisionSuffix =
-    revision === null
-      ? ""
-      : `${assetUrl._tag === "Success" && assetUrl.url.includes("?") ? "&" : "?"}${fileRevision !== undefined ? "file" : "workspace"}-revision=${encodeURIComponent(revision)}`;
-  const imageUrl = assetUrl._tag === "Success" ? `${assetUrl.url}${revisionSuffix}` : null;
+  const imageUrl =
+    assetUrl._tag === "Success"
+      ? withRevision(assetUrl.url, revisionName(fileRevision), revision)
+      : null;
   const actionsSource: MediaActionSource = {
     kind: "image",
     name: props.alt,
@@ -376,10 +385,6 @@ export function WorkspaceBrowserPreview(props: {
   const revision = pdf ? latestRevision : (frame?.revision ?? latestRevision);
   const url =
     assetUrl._tag !== "Success" ? null : pdf ? assetUrl.url : (frame?.url ?? assetUrl.url);
-  const revisionSuffix =
-    revision === null
-      ? ""
-      : `${url?.includes("?") ? "&" : "?"}${fileRevision !== undefined ? "file" : "workspace"}-revision=${encodeURIComponent(revision)}`;
 
   if (assetUrl._tag === "Failure") {
     return (
@@ -402,7 +407,7 @@ export function WorkspaceBrowserPreview(props: {
   const documentId = `${props.environmentId}:${resource._tag}:${props.threadRef.threadId}:${props.absolutePath}`;
   return (
     <BrowserDocumentFrame
-      src={`${url}${revisionSuffix}`}
+      src={withRevision(url ?? "", revisionName(fileRevision), revision)}
       documentKey={`${documentId}:${revision}${pdf ? "" : `:${frame?.renewAt}`}`}
       documentId={documentId}
       title={props.title}
@@ -491,11 +496,10 @@ function WorkspaceVideoPreview(props: {
   // goes in the URL, since two mints in the same millisecond sign identical URLs.
   const fileRevision = assetUrl._tag === "Success" ? assetUrl.fileRevision : undefined;
   const revision = fileRevision ?? props.workspaceMutationId;
-  const revisionSuffix =
-    revision === null
-      ? ""
-      : `${assetUrl._tag === "Success" && assetUrl.url.includes("?") ? "&" : "?"}${fileRevision !== undefined ? "file" : "workspace"}-revision=${encodeURIComponent(revision)}`;
-  const latestUrl = assetUrl._tag === "Success" ? `${assetUrl.url}${revisionSuffix}` : null;
+  const latestUrl =
+    assetUrl._tag === "Success"
+      ? withRevision(assetUrl.url, revisionName(fileRevision), revision)
+      : null;
 
   return (
     <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden p-4">
@@ -546,11 +550,10 @@ function WorkspaceAudioPreview(props: {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const fileRevision = assetUrl._tag === "Success" ? assetUrl.fileRevision : undefined;
   const revision = fileRevision ?? props.workspaceMutationId;
-  const revisionSuffix =
-    revision === null
-      ? ""
-      : `${assetUrl._tag === "Success" && assetUrl.url.includes("?") ? "&" : "?"}${fileRevision !== undefined ? "file" : "workspace"}-revision=${encodeURIComponent(revision)}`;
-  const url = assetUrl._tag === "Success" ? `${assetUrl.url}${revisionSuffix}` : null;
+  const url =
+    assetUrl._tag === "Success"
+      ? withRevision(assetUrl.url, revisionName(fileRevision), revision)
+      : null;
   if (assetUrl._tag === "Failure" || (url !== null && failedUrl === url)) {
     return (
       <FileSurfaceFailure
@@ -1027,7 +1030,7 @@ function EditableFileSurface({
     // A reload from disk can remove the line a comment draft sits on; the draft would stay
     // hidden yet keep line selection and the comment button off for the whole file.
     // Lone CR breaks lines too, as the editor and resolveRevealLine count them.
-    const lineCount = contents.split(/\r\n|\r|\n/).length;
+    const lineCount = lineAnnotations.length ? countLineBreaks(contents) + 1 : 0;
     if (lineAnnotations.some((annotation) => annotation.lineNumber > lineCount)) {
       setLineAnnotations(
         lineAnnotations.flatMap((annotation) => {
@@ -1241,7 +1244,7 @@ function EditableFileSurface({
     const selections = editor.getViewState().selections;
     if (!hasNonCollapsedEditorSelection(selections)) return null;
     const text = currentContents();
-    const lineCount = text.split(/\r\n|\r|\n/).length;
+    const lineCount = countLineBreaks(text) + 1;
     const range = resolveEditorSelectedLineRange(selections, lineCount);
     if (!range) return null;
     const shadowRoot = scrollContainer.querySelector("diffs-container")?.shadowRoot;

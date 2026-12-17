@@ -43,6 +43,7 @@ import * as ManagedEndpointAllocations from "./environments/ManagedEndpointAlloc
 import * as ManagedEndpointProvider from "./environments/ManagedEndpointProvider.ts";
 import * as ManagedEndpointReaper from "./environments/ManagedEndpointReaper.ts";
 import * as ManagedTunnelLimits from "./environments/ManagedTunnelLimits.ts";
+import * as SpacetimeTunnels from "./environments/SpacetimeTunnels.ts";
 import * as HeldHooks from "./hooks/HeldHooks.ts";
 import * as HookForwarder from "./hooks/HookForwarder.ts";
 import * as RelayHttpApi from "./http/Api.ts";
@@ -220,7 +221,8 @@ export const runRelayCronAccountDeletions = AccountDeletion.AccountDeletion.pipe
 );
 
 export const runRelayCronTunnelReaper = ManagedEndpointReaper.ManagedEndpointReaper.pipe(
-  Effect.flatMap((reaper) => reaper.sweep.pipe(Effect.timeout("2 minutes"))),
+  // Sweeps run every minute; ending inside it keeps one from overlapping the next.
+  Effect.flatMap((reaper) => reaper.sweep.pipe(Effect.timeout("55 seconds"))),
   Effect.tap((result) =>
     result.scanned > 0 ? Effect.logInfo("Finished managed tunnel cleanup", result) : Effect.void,
   ),
@@ -228,6 +230,16 @@ export const runRelayCronTunnelReaper = ManagedEndpointReaper.ManagedEndpointRea
     Cause.hasInterrupts(cause)
       ? Effect.interrupt
       : Effect.logWarning("Failed to clean up inactive managed tunnels", { cause }),
+  ),
+);
+
+export const runRelayCronSpacetimeSweep = SpacetimeTunnels.current.pipe(
+  Effect.flatMap((spacetime) => spacetime.sweep),
+  Effect.tap((result) =>
+    result.deleted > 0 ? Effect.logInfo("Deleted expired Spacetime tunnels", result) : Effect.void,
+  ),
+  Effect.catch((error) =>
+    Effect.logWarning("Failed to delete expired Spacetime tunnels", { error: error.message }),
   ),
 );
 

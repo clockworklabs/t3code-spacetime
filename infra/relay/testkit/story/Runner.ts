@@ -96,7 +96,7 @@ export interface LinkedHostState {
   readonly endpoint: {
     readonly httpBaseUrl: string;
     readonly wsBaseUrl: string;
-    readonly providerKind: "manual" | "cloudflare_tunnel" | "t3_relay";
+    readonly providerKind: "manual" | "cloudflare_tunnel" | "spacetime_tunnel" | "t3_relay";
   };
   readonly hostname: string;
   readonly tunnelId: string | null;
@@ -124,7 +124,11 @@ export interface StoryState {
   lastResponse: StoryResponse | undefined;
   lastChallenge: string | undefined;
   lastLinkProof: string | undefined;
-  lastSweep: ManagedEndpointReaper.ManagedEndpointSweepResult | undefined;
+  /** The last sweep, merged with what the release queue consumer then did with its jobs. */
+  lastSweep:
+    | (ManagedEndpointReaper.ManagedEndpointSweepResult &
+        Effect.Success<ReturnType<Boundaries.RelayTestContext["drainTunnelReleaseQueue"]>>)
+    | undefined;
   lastApnsBatch: ReadonlyArray<unknown>;
   lastConcurrentStatuses: ReadonlyArray<number>;
   readonly ensureUser: (ref: UserRef) => Boundaries.FakeIdentityUser;
